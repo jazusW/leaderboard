@@ -15,13 +15,16 @@ const editModal = document.getElementById("editModal");
 const editForm = document.getElementById("editForm");
 const editClose = document.getElementById("editClose");
 
-auth.onAuthStateChanged((user) => {
+auth.onAuthStateChanged(async (user) => {
   currentUser = user;
   if (!user) {
     window.location.href = "index.html";
     return;
   }
-  userNameEl.textContent = user.email;
+  const profile = await db.collection("users").doc(user.uid).get().catch(() => null);
+  userNameEl.textContent = profile && profile.exists && profile.data().nickname
+    ? profile.data().nickname
+    : user.email;
   if (user.email !== ADMIN_EMAIL) {
     adminNotice.textContent = "У вас нет прав администратора. Перенаправление...";
     setTimeout(() => (window.location.href = "index.html"), 2000);

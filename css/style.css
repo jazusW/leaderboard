@@ -295,7 +295,7 @@ button { cursor: pointer; border: none; background: none; }
   justify-content: center;
   padding: 20px;
 }
-.modal[hidden] { display: none; }
+.modal[hidden] { display: none !important; }
 .modal__overlay {
   position: absolute;
   inset: 0;

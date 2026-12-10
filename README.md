@@ -6,7 +6,9 @@
 
 ## Функционал
 
-- Регистрация и вход пользователей (Firebase Auth)
+- Регистрация и вход пользователей (Firebase Auth) по email или никнейму
+- Уникальные никнеймы пользователей (Firestore: `usernames` и `users`)
+- Отображение никнейма в аккаунте и рекордах
 - Просмотр таблицы рекордов
 - Добавление рекорда (для авторизованных)
 - Поиск по имени игрока
@@ -14,7 +16,7 @@
 - Сортировка (по счёту, дате, имени)
 - Админ-панель (CRUD: редактирование и удаление любых рекордов)
 - Адаптивный дизайн (ПК / планшет / смартфон)
-- Деплой на Vercel / Netlify
+- Деплой на Vercel / Netlify / Firebase
 
 ## Стек
 
@@ -32,20 +34,6 @@
 5. Укажите `ADMIN_EMAIL` (ваш email для админ-доступа)
 6. Правила Firestore (пример):
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /scores/{docId} {
-      allow read: if true;
-      allow create: if request.auth != null;
-      allow update, delete: if request.auth != null && 
-        (request.auth.token.email == "admin@example.com" || 
-         resource.data.userId == request.auth.uid);
-    }
-  }
-}
-```
 
 7. Откройте `index.html` через Live Server или задеплойте.
 
@@ -65,5 +53,7 @@ leaderboard-app/
 
 ## Деплой
 
+Есть два варианта
+
 - **Vercel / Netlify**: подключите GitHub-репозиторий → Deploy.
-- Или `npx serve` для локальной проверки.
+- через команду firebase deploy (требует установки firebase-tools)

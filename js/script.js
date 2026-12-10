@@ -3,10 +3,10 @@
  * CRUD + Auth + Фильтры + Сортировка
  */
 
-// ---------- State ----------
 let currentUser = null;
+let currentNickname = "";
 let allScores = [];
-let authMode = "login"; // login | register
+let authMode = "login";
 
 // ---------- DOM ----------
 const loginBtn = document.getElementById("loginBtn");
@@ -19,6 +19,8 @@ const modalTitle = document.getElementById("modalTitle");
 const authForm = document.getElementById("authForm");
 const authEmail = document.getElementById("authEmail");
 const authPassword = document.getElementById("authPassword");
+const authNickname = document.getElementById("authNickname");
+const nicknameGroup = document.getElementById("nicknameGroup");
 const authError = document.getElementById("authError");
 const authSubmit = document.getElementById("authSubmit");
 const switchMode = document.getElementById("switchMode");
@@ -34,8 +36,22 @@ const burger = document.getElementById("burger");
 const nav = document.getElementById("nav");
 
 // ---------- Auth State ----------
-auth.onAuthStateChanged((user) => {
+auth.onAuthStateChanged(async (user) => {
   currentUser = user;
+  currentNickname = "";
+
+  if (user) {
+    try {
+      const profile = await db.collection("users").doc(user.uid).get();
+      currentNickname = profile.exists && profile.data().nickname
+        ? profile.data().nickname
+        : (user.email ? user.email.split("@")[0] : "Игрок");
+    } catch (err) {
+      console.error("Не удалось загрузить профиль:", err);
+      currentNickname = user.email ? user.email.split("@")[0] : "Игрок";
+    }
+  }
+
   updateUI();
 });
 
@@ -45,17 +61,23 @@ function updateUI() {
 
   if (currentUser) {
     loginBtn.hidden = true;
+    loginBtn.style.setProperty("display", "none", "important");
     registerBtn.hidden = true;
+    registerBtn.style.setProperty("display", "none", "important");
     userMenu.hidden = false;
-    userNameEl.textContent = currentUser.email.split("@")[0];
+    userMenu.style.setProperty("display", "flex", "important");
+    userNameEl.textContent = currentNickname || "Игрок";
     authOnly.forEach((el) => (el.hidden = false));
 
     const isAdmin = currentUser.email === ADMIN_EMAIL;
     adminOnly.forEach((el) => (el.hidden = !isAdmin));
   } else {
     loginBtn.hidden = false;
+    loginBtn.style.removeProperty("display");
     registerBtn.hidden = false;
+    registerBtn.style.removeProperty("display");
     userMenu.hidden = true;
+    userMenu.style.setProperty("display", "none", "important");
     authOnly.forEach((el) => (el.hidden = true));
     adminOnly.forEach((el) => (el.hidden = true));
   }
@@ -66,6 +88,16 @@ function openModal(mode) {
   authMode = mode;
   authError.hidden = true;
   authForm.reset();
+  const showNickname = mode === "register";
+  nicknameGroup.hidden = !showNickname;
+  nicknameGroup.style.setProperty("display", showNickname ? "flex" : "none", "important");
+  authNickname.required = showNickname;
+  if (!showNickname) authNickname.value = "";
+  authEmail.placeholder = mode === "login"
+    ? "Введите email или никнейм"
+    : "Введите email";
+  authEmail.autocomplete = mode === "login" ? "username" : "email";
+
   if (mode === "login") {
     modalTitle.textContent = "Вход";
     authSubmit.textContent = "Войти";
@@ -97,21 +129,100 @@ switchMode.addEventListener("click", () => {
 authForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   authError.hidden = true;
-  const email = authEmail.value.trim();
+
+  const identifier = authEmail.value.trim();
   const password = authPassword.value;
+  const nickname = authNickname.value.trim();
 
   try {
     if (authMode === "login") {
+      let email = identifier;
+
+      // If the identifier is not an email, resolve the nickname to its email.
+      if (!identifier.includes("@")) {
+        const nicknameKey = normalizeNickname(identifier);
+        const nicknameDoc = await db.collection("usernames").doc(nicknameKey).get();
+
+        if (!nicknameDoc.exists) {
+          throw { message: "Никнейм не найден. Проверьте написание или войдите по email." };
+        }
+
+        const nicknameData = nicknameDoc.data() || {};
+        email = nicknameData.email || nicknameData.userEmail || nicknameData.authEmail || "";
+
+        if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          throw { message: "Для этого никнейма не найдена корректная привязка email. Войдите по email или восстановите профиль никнейма в Firestore." };
+        }
+      }
+
       await auth.signInWithEmailAndPassword(email, password);
     } else {
-      await auth.createUserWithEmailAndPassword(email, password);
+      if (!isValidNickname(nickname)) {
+        throw { message: "Никнейм: 3–24 символа. Разрешены буквы, цифры и _." };
+      }
+      if (!identifier.includes("@")) {
+        throw { message: "При регистрации укажите действующий email." };
+      }
+
+      const nicknameKey = normalizeNickname(nickname);
+      const nicknameRef = db.collection("usernames").doc(nicknameKey);
+      const existingNickname = await nicknameRef.get();
+
+      if (existingNickname.exists) {
+        throw { message: "Этот никнейм уже занят. Выберите другой." };
+      }
+
+      const credential = await auth.createUserWithEmailAndPassword(identifier, password);
+      try {
+        await db.runTransaction(async (transaction) => {
+          const freshNickname = await transaction.get(nicknameRef);
+          if (freshNickname.exists) {
+            throw new Error("Этот никнейм уже занят. Выберите другой.");
+          }
+
+          transaction.set(nicknameRef, {
+            uid: credential.user.uid,
+            email: credential.user.email,
+          });
+          transaction.set(db.collection("users").doc(credential.user.uid), {
+            uid: credential.user.uid,
+            email: credential.user.email,
+            nickname,
+            nicknameKey,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        });
+      } catch (profileError) {
+        // Avoid leaving an account that has no reserved nickname.
+        await credential.user.delete().catch(() => {});
+        throw profileError;
+      }
+
+      // Refresh the visible profile immediately after the nickname reservation commits.
+      currentUser = credential.user;
+      currentNickname = nickname;
+      updateUI();
     }
+
     closeModal();
   } catch (err) {
-    authError.textContent = translateError(err.code);
+    console.error("Ошибка входа/регистрации:", err);
+    if (err.code === "permission-denied" || /insufficient permissions/i.test(err.message || "")) {
+      authError.textContent = "Firestore запретил чтение никнейма. Опубликуйте правила для коллекции usernames (см. firestore.rules).";
+    } else {
+      authError.textContent = err.message || translateError(err.code);
+    }
     authError.hidden = false;
   }
 });
+
+function normalizeNickname(value) {
+  return value.trim().toLocaleLowerCase("ru-RU");
+}
+
+function isValidNickname(value) {
+  return /^[\p{L}\p{N}_]{3,24}$/u.test(value);
+}
 
 logoutBtn.addEventListener("click", () => auth.signOut());
 
@@ -122,9 +233,9 @@ function translateError(code) {
     "auth/weak-password": "Пароль слишком слабый (мин. 6 символов)",
     "auth/user-not-found": "Пользователь не найден",
     "auth/wrong-password": "Неверный пароль",
-    "auth/invalid-credential": "Неверный email или пароль",
+    "auth/invalid-credential": "Неверный email/никнейм или пароль",
   };
-  return map[code] || "Ошибка: " + code;
+  return map[code] || "Ошибка: " + (code || "неизвестная ошибка");
 }
 
 // ---------- Load Scores (Read) ----------
@@ -135,7 +246,6 @@ async function loadScores() {
     renderTable();
   } catch (err) {
     console.error("Ошибка загрузки:", err);
-    // Если нет индекса — fallback без orderBy
     try {
       const snapshot = await db.collection("scores").get();
       allScores = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
@@ -150,32 +260,22 @@ async function loadScores() {
 function renderTable() {
   let data = [...allScores];
 
-  // Search
   const q = searchInput.value.trim().toLowerCase();
   if (q) {
-    data = data.filter((s) => s.playerName.toLowerCase().includes(q));
+    data = data.filter((s) => (s.playerName || "").toLowerCase().includes(q));
   }
 
-  // Game filter
   const game = gameFilter.value;
-  if (game) {
-    data = data.filter((s) => s.game === game);
-  }
+  if (game) data = data.filter((s) => s.game === game);
 
-  // Sort
   const sort = sortSelect.value;
   data.sort((a, b) => {
     switch (sort) {
-      case "score-desc":
-        return b.score - a.score;
-      case "score-asc":
-        return a.score - b.score;
-      case "date-desc":
-        return (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
-      case "name-asc":
-        return a.playerName.localeCompare(b.playerName, "ru");
-      default:
-        return b.score - a.score;
+      case "score-desc": return b.score - a.score;
+      case "score-asc": return a.score - b.score;
+      case "date-desc": return (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
+      case "name-asc": return (a.playerName || "").localeCompare(b.playerName || "", "ru");
+      default: return b.score - a.score;
     }
   });
 
@@ -196,9 +296,9 @@ function renderTable() {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td class="${rankClass}">${rank}</td>
-      <td>${escapeHtml(item.playerName)}</td>
-      <td>${escapeHtml(item.game)}</td>
-      <td class="score-value">${item.score.toLocaleString("ru-RU")}</td>
+      <td>${escapeHtml(item.playerName || "Игрок")}</td>
+      <td>${escapeHtml(item.game || "")}</td>
+      <td class="score-value">${Number(item.score || 0).toLocaleString("ru-RU")}</td>
       <td>${dateStr}</td>
     `;
     leaderboardBody.appendChild(tr);
@@ -207,7 +307,7 @@ function renderTable() {
 
 function escapeHtml(str) {
   const div = document.createElement("div");
-  div.textContent = str;
+  div.textContent = String(str ?? "");
   return div.innerHTML;
 }
 
@@ -220,15 +320,18 @@ scoreForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!currentUser) return;
 
-  const playerName = document.getElementById("playerName").value.trim();
   const game = document.getElementById("gameTitle").value;
   const score = Number(document.getElementById("scoreValue").value);
-
-  if (!playerName || !game || !score) return;
+  if (!game || !Number.isFinite(score) || score < 1) return;
 
   try {
+    const nickname = (currentNickname || "").trim();
+    if (!nickname) {
+      throw new Error("Не удалось определить никнейм аккаунта. Выйдите и войдите снова.");
+    }
+
     await db.collection("scores").add({
-      playerName,
+      playerName: nickname,
       game,
       score,
       userId: currentUser.uid,
@@ -245,9 +348,7 @@ scoreForm.addEventListener("submit", async (e) => {
 });
 
 // ---------- Burger menu ----------
-burger.addEventListener("click", () => {
-  nav.classList.toggle("open");
-});
+burger.addEventListener("click", () => nav.classList.toggle("open"));
 
 // ---------- Init ----------
 loadScores();
