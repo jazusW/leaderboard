@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Админ-панель | LeaderBoard</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="header">
+    <div class="container header__inner">
+      <a href="index.html" class="logo">
+        <span class="logo__icon">🏆</span>
+        <span class="logo__text">LeaderBoard</span>
+      </a>
+      <nav class="nav">
+        <a href="index.html" class="nav__link">На сайт</a>
+        <div class="user-menu" id="userMenu">
+          <span class="user-menu__name" id="userName"></span>
+          <button class="btn btn--outline btn--sm" id="logoutBtn">Выйти</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container">
+      <h1 class="section__title">Админ-панель</h1>
+      <p class="admin-notice" id="adminNotice">Доступ только для администратора.</p>
+
+      <div id="adminContent" hidden>
+        <div class="admin-stats">
+          <div class="stat-card">
+            <span class="stat-card__value" id="totalScores">0</span>
+            <span class="stat-card__label">Всего рекордов</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__value" id="totalPlayers">0</span>
+            <span class="stat-card__label">Уникальных игроков</span>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Игрок</th>
+                <th>Игра</th>
+                <th>Счёт</th>
+                <th>Дата</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody id="adminTableBody">
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Edit Modal -->
+  <div class="modal" id="editModal" hidden>
+    <div class="modal__overlay"></div>
+    <div class="modal__content">
+      <button class="modal__close" id="editClose">&times;</button>
+      <h2 class="modal__title">Редактировать рекорд</h2>
+      <form id="editForm">
+        <input type="hidden" id="editId">
+        <div class="form__group">
+          <label for="editName">Имя</label>
+          <input type="text" id="editName" class="input" required>
+        </div>
+        <div class="form__group">
+          <label for="editGame">Игра</label>
+          <input type="text" id="editGame" class="input" required>
+        </div>
+        <div class="form__group">
+          <label for="editScore">Счёт</label>
+          <input type="number" id="editScore" class="input" required min="1">
+        </div>
+        <button type="submit" class="btn btn--primary btn--block">Сохранить</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
